@@ -191,291 +191,11 @@ Le point dur sera la **qualité du pipeline documentaire**, la **traçabilité d
 [2]: https://epidemiologie-france.aviesan.fr/fr/epidemiologie-france/fiches/french-individual-database-on-work-accidents?utm_source=chatgpt.com "Base de données individuelle française sur les accidents du ..."
 
 
-**RAG d’abord**, puis **GraphRAG ciblé** sur certains usages.
-
-Pas GraphRAG dès le départ.
-
-## Réponse nette
-
-### Pour un premier chatbot Épicéa
-
-Je ferais :
-
-```text
-RAG hybride = recherche lexicale + recherche vectorielle + filtres structurés Épicéa
-```
-
-C’est le meilleur rapport valeur / complexité.
-
-### Pour une version avancée
-
-J’ajouterais ensuite :
-
-```text
-GraphRAG sur les relations métier importantes
-```
-
-Notamment pour relier :
-
-* accident ;
-* activité ;
-* agent matériel ;
-* mécanisme accidentel ;
-* facteur contributif ;
-* barrière absente ;
-* mesure de prévention ;
-* secteur ;
-* métier ;
-* gravité ;
-* circonstance.
-
-## Différence simple
-
-Le **RAG classique** retrouve des morceaux de texte pertinents.
-
-Exemple :
-
-> “Trouve-moi des accidents de maintenance sur machine avec absence de consignation.”
-
-Le système retrouve les cas dont les récits ou les champs ressemblent à cette requête.
-
-Le **GraphRAG** construit un graphe de connaissances :
-
-```text
-Accident A
-  → implique : machine de production
-  → activité : maintenance
-  → facteur : absence de consignation
-  → conséquence : amputation
-  → mesure : procédure de consignation
-```
-
-Il ne cherche plus seulement des textes similaires. Il cherche aussi des **relations** entre événements, causes, équipements et mesures. Microsoft présente GraphRAG comme une approche combinant extraction textuelle, analyse de réseau, graphes de connaissances et synthèse par LLM pour mieux exploiter des corpus privés narratifs complexes. ([Microsoft][1])
-
-## Dans votre cas, le RAG suffit pour beaucoup de questions
-
-Pour Épicéa, un RAG bien fait répond déjà très bien à :
-
-* “Quels cas ressemblent à celui-ci ?”
-* “Résume les accidents de chute de hauteur dans le BTP.”
-* “Donne-moi des exemples d’accidents avec chariot élévateur.”
-* “Quelles mesures sont citées dans ces cas ?”
-* “Génère une fiche REX à partir de ces accidents.”
-* “Trouve les récits où l’opérateur intervient sur une machine en marche.”
-
-Ici, le besoin principal est de **retrouver les bons cas** et de les **synthétiser proprement**.
-
-Donc : RAG.
-
-## Là où GraphRAG devient intéressant
-
-GraphRAG devient utile quand les questions portent moins sur des cas individuels que sur des **relations globales** dans la base.
-
-Exemples :
-
-> “Quels facteurs organisationnels relient les accidents de maintenance, de nettoyage et de débourrage ?”
-
-> “Quelles mesures de prévention apparaissent dans plusieurs familles d’accidents différentes ?”
-
-> “Quels agents matériels sont connectés aux accidents graves avec absence de procédure ?”
-
-> “Quelles chaînes typiques mènent à un accident mortel en intervention de maintenance ?”
-
-> “Quels clusters d’accidents partagent les mêmes facteurs mais pas les mêmes secteurs ?”
-
-Là, le graphe devient utile, parce qu’il permet de naviguer dans les relations :
-
-```text
-maintenance
- → intervention hors production
- → protecteur neutralisé
- → accès zone dangereuse
- → contact élément mobile
- → blessure grave
- → mesure : consignation + interverrouillage + procédure
-```
-
-Le projet GraphRAG de Microsoft vise justement ce type de questions plus globales, où il faut raisonner à l’échelle d’un corpus narratif et pas seulement retrouver quelques passages proches de la requête. ([microsoft.github.io][2])
-
-## Mon choix d’architecture
-
-Je ferais une architecture en trois niveaux.
-
-### Niveau 1 — RAG hybride
-
-C’est la base.
-
-```text
-Question utilisateur
-   ↓
-Filtres structurés Épicéa
-   +
-Recherche BM25 / mots-clés
-   +
-Recherche vectorielle
-   ↓
-Cas pertinents
-   ↓
-Réponse sourcée
-```
-
-À faire en premier.
-
-### Niveau 2 — Enrichissement métier
-
-On extrait des entités et attributs :
-
-```json
-{
-  "activité": "maintenance",
-  "agent_materiel": "machine",
-  "mecanisme": "contact avec élément mobile",
-  "facteurs": [
-    "absence de consignation",
-    "protecteur neutralisé",
-    "intervention en marche"
-  ],
-  "mesures": [
-    "consignation",
-    "procédure de débourrage",
-    "interverrouillage"
-  ]
-}
-```
-
-Cela améliore déjà fortement le RAG.
-
-### Niveau 3 — GraphRAG
-
-On crée un graphe :
-
-```text
-Accident —[implique]→ Machine
-Accident —[survient pendant]→ Maintenance
-Accident —[facteur]→ Absence de consignation
-Accident —[mesure]→ Procédure de consignation
-Absence de consignation —[favorise]→ Contact avec élément mobile
-```
-
-Puis on combine :
-
-```text
-RAG texte + SQL/filtres + graphe de connaissances
-```
-
-C’est là que le système devient vraiment puissant.
-
-## Pourquoi ne pas commencer directement par GraphRAG ?
-
-Parce que GraphRAG coûte plus cher en conception.
-
-Il faut :
-
-* définir une ontologie métier ;
-* extraire correctement les entités ;
-* normaliser les synonymes ;
-* gérer les ambiguïtés ;
-* éviter les relations inventées ;
-* maintenir le graphe ;
-* évaluer la qualité des liens ;
-* expliquer les réponses.
-
-Sur Épicéa, le danger serait de produire un graphe séduisant mais faux.
-
-Exemple :
-
-```text
-absence d’EPI → cause de l’accident
-```
-
-Alors que le rapport disait peut-être seulement que l’EPI n’était pas mentionné. En prévention, cette nuance est importante.
-
-## Tableau de décision
-
-| Besoin                                               |                              RAG |                   GraphRAG |
-| ---------------------------------------------------- | -------------------------------: | -------------------------: |
-| Trouver des cas similaires                           |                        Excellent |         Bon, mais excessif |
-| Résumer des cas                                      |                        Excellent |                        Bon |
-| Générer des fiches REX                               |                        Excellent |                        Bon |
-| Filtrer par secteur, métier, gravité                 | Excellent avec champs structurés |             Pas nécessaire |
-| Analyser des relations causes / mesures              |                      Moyen à bon |                   Très bon |
-| Identifier des familles d’accidents                  |                              Bon |                   Très bon |
-| Répondre à des questions globales sur tout le corpus |                            Moyen |                   Très bon |
-| Expliquer des chaînes causales                       |                            Moyen |  Très bon si graphe fiable |
-| Coût et délai de mise en œuvre                       |                      Raisonnable |                 Plus lourd |
-| Risque d’erreur structurelle                         |                           Modéré | Élevé si extraction faible |
-
-## Recommandation concrète
-
-Je construirais d’abord ceci :
-
-```text
-RAG hybride + base structurée + citations des cas
-```
-
-Puis je mesurerais les échecs.
-
-Si les utilisateurs posent surtout :
-
-> “Trouve-moi des cas similaires.”
-
-RAG suffit.
-
-S’ils posent souvent :
-
-> “Quels facteurs relient ces familles d’accidents ?”
-
-ou :
-
-> “Quelles chaînes accidentelles reviennent dans plusieurs secteurs ?”
-
-alors GraphRAG devient justifié.
-
-## La meilleure option pour vous
-
-Pour Épicéa, je recommande :
-
-```text
-Phase 1 : RAG hybride
-Phase 2 : extraction structurée des facteurs et mesures
-Phase 3 : mini-GraphRAG métier
-Phase 4 : GraphRAG complet seulement si les usages le justifient
-```
-
-Pas besoin de construire un graphe gigantesque au début.
-
-Le bon compromis serait un **GraphRAG partiel**, centré sur les objets prévention :
-
-```text
-Accident
-Activité
-Agent matériel
-Mécanisme
-Facteur contributif
-Barrière absente
-Mesure de prévention
-Gravité
-Secteur
-```
-
-## Verdict
-
-Pour votre projet :
-
-> **RAG d’abord. GraphRAG ensuite, mais seulement sur une ontologie prévention bien maîtrisée.**
-
-Le RAG vous donnera vite un chatbot utile.
-Le GraphRAG vous donnera plus tard un outil d’analyse avancée, à condition que les relations extraites soient fiables.
-
-[1]: https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/?utm_source=chatgpt.com "GraphRAG: Unlocking LLM discovery on narrative private ..."
-[2]: https://microsoft.github.io/graphrag/?utm_source=chatgpt.com "Welcome - GraphRAG"
-
 
 Un **assistant REX prévention**, c’est un chatbot spécialisé dans le **retour d’expérience accidentel**.
 
 REX = **retour d’expérience**.
 
-Dans ton cas, ce serait un assistant qui exploite les fiches Épicéa pour aider à comprendre :
 
 ```text
 Quels accidents similaires ont déjà eu lieu ?
@@ -620,12 +340,11 @@ mémoire opérationnelle de prévention
 
 Autrement dit : il aide un préventeur, un formateur, un responsable HSE ou un manager à trouver rapidement les enseignements utiles dans les accidents déjà survenus.
 
-############################################### DESTINATIRES DE L OUTIL
 
-Destinataires principaux
+## Destinataires principaux
+
 1. Préventeurs / IPRP / responsables HSE
 
-C’est la cible n°1.
 
 Ils utilisent l’application pour :
 
@@ -635,6 +354,7 @@ identifier des facteurs contributifs
 préparer une fiche prévention
 préparer une causerie sécurité
 formuler des questions terrain
+
 2. Encadrants de proximité
 
 Chefs d’équipe, chefs d’atelier, conducteurs de travaux, responsables maintenance, responsables production.
@@ -646,6 +366,7 @@ les points de vigilance
 les questions à poser à l’équipe
 les conditions d’arrêt
 les mesures minimales avant démarrage
+
 3. Formateurs sécurité
 
 Ils peuvent s’en servir pour construire :
@@ -654,6 +375,7 @@ des causeries
 des supports de sensibilisation
 des études de cas
 des exercices à partir de situations réelles
+
 4. CSE / CSSCT
 
 Utilisation possible pour préparer :
@@ -663,6 +385,7 @@ une analyse d’accident
 une discussion sur le DUERP
 une réunion sécurité
 Destinataires secondaires
+
 5. Dirigeants de PME / responsables d’établissement
 
 Surtout dans les petites structures sans service HSE complet.
@@ -674,6 +397,7 @@ L’application peut les aider à passer de :
 à :
 
 "voici les cas similaires, les facteurs à vérifier et les questions à poser"
+
 6. Services de santé au travail
 
 Médecins du travail, ergonomes, infirmiers, techniciens HSE.
@@ -683,6 +407,7 @@ Utilisation utile pour :
 repérer des familles de risques
 préparer une intervention en entreprise
 alimenter une discussion prévention
+
 7. Contrôleurs / assureurs / Carsat / organismes de prévention
 
 Pas forcément comme outil de décision officiel, mais comme outil d’aide à la préparation :
